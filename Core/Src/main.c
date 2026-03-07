@@ -133,60 +133,74 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
   /* NOTE: This function should not be modified, when the callback is needed,
            the HAL_UART_RxCpltCallback could be implemented in the user file
    */
-	if(huart == &huart1){
-        length = huart->RxXferSize - huart->hdmarx->Instance->NDTR;
-        char char_string[RX_BUFFER_SIZE];
-        memcpy(char_string, rx_buffer1, length);
-        char_string[length] = '\0'; // 添加字符串结束符
-        if(is_in(char_string,"T,") && is_in(char_string,",N*") && is_in(char_string,",N,")){
-            float num1, num2, num3;
-            if(sscanf(char_string, "T,%f,N,%f,N,%f,N*", &num1, &num2, &num3) == 3) {
-                target_msg.SetAngle1 = (int16_t)num1*4096.0/360.0;
-                target_msg.SetAngle2 = (int16_t)num2*4096.0/360.0;
-                target_msg.SetAngle3 = (int16_t)num3*4096.0/360.0;  
-				joint_target(1,target_msg.SetAngle1);
-				joint_target(2,target_msg.SetAngle2);
-				joint_target(3,target_msg.SetAngle3);
-            }	
-        }
-		if(is_in(char_string,"M,") && is_in(char_string,",N*") && is_in(char_string,",N,")){
-            float num1, num2, num3;
-            if(sscanf(char_string, "M,%f,N,%f,N,%f,N*", &num1, &num2, &num3) == 3) {
-				printf("解析结果: %.1f, %.1f, %.1f\n", num1, num2, num3); 
-                msg.SetAngle1 = (int16_t)num1;
-                msg.SetAngle2 = (int16_t)num2;
-                msg.SetAngle3 = (int16_t)num3;  
-				printf("解析结果: %d, %d, %d\n", msg.SetAngle1, msg.SetAngle2, msg.SetAngle3);
-				joint_move(1,msg.SetAngle1);
-				joint_move(2,msg.SetAngle2);
-				joint_move(3,msg.SetAngle3);
-				//%,31.5,B,90.5,B,B*
-            }	
-        }
-        else{
-            printf("UART1数据错误\n");
-        }
-		
-//        HAL_UART_Receive_DMA(&huart1, rx_buffer1, sizeof(rx_buffer1)-1);
+if(huart == &huart1) {
+    // 1. 获取接收长度并确保安全
+    length = huart->RxXferSize - huart->hdmarx->Instance->NDTR;
+    if (length >= RX_BUFFER_SIZE) length = RX_BUFFER_SIZE - 1;
+
+    char char_string[RX_BUFFER_SIZE];
+    memcpy(char_string, rx_buffer1, length);
+    char_string[length] = '\0'; 
+//printf("Raw Data: [%s], Length: %d\n", char_string, length);
+    // 定义用于解析的中转变量（放在外面，不要在if里重定义）
+    int i_num1, i_num2, i_num3;
+    float f_num1, f_num2, f_num3;
+
+    // --- 协议解析开始 ---
+
+    // 2. 解析 T 协议 (Target Angle)
+    // 注意：格式字符串去掉了末尾可能干扰的 N*，只要匹配到3个数字就认为成功
+    if(sscanf(char_string, "T,%d,N,%d,N,%d", &i_num1, &i_num2, &i_num3) == 3) {
+        target_msg.SetAngle1 = (int16_t)i_num1;
+        target_msg.SetAngle2 = (int16_t)i_num2;
+        target_msg.SetAngle3 = (int16_t)i_num3;  
+
+        printf("T指令解析成功: %d, %d, %d\n", 
+                target_msg.SetAngle1, target_msg.SetAngle2, target_msg.SetAngle3);
+
+        joint_target(1, target_msg.SetAngle1);
+        joint_target(2, target_msg.SetAngle2);
+        joint_target(3, target_msg.SetAngle3);
     }
+    // 3. 解析 M 协议 (Move Angle)
+    else if(sscanf(char_string, "M,%f,N,%f,N,%f", &f_num1, &f_num2, &f_num3) == 3) {
+        msg.SetAngle1 = (int16_t)f_num1;
+        msg.SetAngle2 = (int16_t)f_num2;
+        msg.SetAngle3 = (int16_t)f_num3;  
+
+        printf("M指令解析成功: %d, %d, %d\n", msg.SetAngle1, msg.SetAngle2, msg.SetAngle3);
+
+        joint_move(1, msg.SetAngle1);
+        joint_move(2, msg.SetAngle2);
+        joint_move(3, msg.SetAngle3);
+    }
+    // 4. 其他情况或非法格式
+    else {
+        printf("UART1数据未知或格式错误: %s\n", char_string);
+    }
+
+    // 5. 如果你用的是循环 DMA，可能不需要重启；
+    // 如果是一次性 DMA，请在这里取消注释：
+     HAL_UART_Receive_DMA(&huart1, rx_buffer1, RX_BUFFER_SIZE);
+}
 	if(huart == &huart2){
 				uint16_t raw_value = (joint1_RxPacket[8] << 8) | joint1_RxPacket[7];
 				Real_Angle1 = (int16_t)raw_value;
-				Real_Angle1 = Real_Angle1*360/4096.0;
+				Real_Angle1 = Real_Angle1;
 	}
 	if(huart == &huart4){
 
 				Real_Angle2 = (joint1_RxPacket[8] << 8) | joint1_RxPacket[7];
 				Real_Angle2 <<= 8;
 				Real_Angle2 |= joint1_RxPacket[7];
-				Real_Angle2 = Real_Angle2*360/4096.0;
+				Real_Angle2 = Real_Angle2;
 	}
 	if(huart == &huart7){
 
 				Real_Angle3 = joint1_RxPacket[8];
 				Real_Angle3 <<= 8;
 				Real_Angle3 |= joint1_RxPacket[7];
-				Real_Angle3 = Real_Angle3*360/4096.0;
+				Real_Angle3 = Real_Angle3;
 	}
 	if(huart == &huart8){
 		if(joint1_RxPacket[joint1_RxPacket[1]+2]==0x45){
@@ -241,6 +255,7 @@ int main(void)
   __HAL_UART_ENABLE_IT(&huart4,UART_IT_IDLE);
   __HAL_UART_ENABLE_IT(&huart7,UART_IT_IDLE);
   HAL_UART_Receive_DMA(&huart1,rx_buffer1,sizeof(rx_buffer1)-1);
+  HAL_Delay(30);
   joint_init(1);
   HAL_Delay(30);
   joint_init(2);
@@ -275,7 +290,9 @@ int main(void)
 	 HAL_Delay(30);
 	 joint_position_search(3);
 	 HAL_Delay(30);
-	  printf("关节号1：%f关节号2：%f关节号3：%f\r\n",Real_Angle1*1.0,Real_Angle2*1.0,Real_Angle3*1.0);
+//	  printf("关节号1：%f关节号2：%f关节号3：%f\r\n",Real_Angle1*1.0,Real_Angle2*1.0,Real_Angle3*1.0);
+	  
+	  printf("DATA:%d，%d，%d\r\n",Real_Angle1,Real_Angle2,Real_Angle3);
   }
   /* USER CODE END 3 */
 }
